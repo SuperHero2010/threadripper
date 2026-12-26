@@ -257,7 +257,17 @@ class PlayState extends MusicBeatState
     // Lua shit
     public static var instance:PlayState;
 
-    #if LUA_ALLOWED public var luaArray:Array<FunkinLua> = []; #end
+    #if LUA_ALLOWED
+    public var luaArray:Array<FunkinLua> = [];
+    public var wiggleMap:Map<String, WiggleEffect> = new Map<String, WiggleEffect>();
+    #end
+
+	// Shaders
+	public var shaderEnabled:Bool = ClientPrefs.data.shaders;
+	public static var masterPulse:PulseEffect;
+	var allowDisable:Bool = false;
+	var allowDisableAt:Int = 0;
+	public var shaderUpdates:Array<Float->Void> = [];
 
     #if( LUA_ALLOWED || HSCRIPT_ALLOWED )
     private var luaDebugGroup:FlxTypedGroup<psychlua.DebugLuaText>;
@@ -277,6 +287,8 @@ class PlayState extends MusicBeatState
 
     private static var _lastLoadedModDirectory:String = '';
     public static var nextReloadAll:Bool = false;
+
+    private var globalElapsed:Float = 0;
 
     override public function create( )
     {
@@ -508,6 +520,16 @@ class PlayState extends MusicBeatState
             timeTxt.size = 24;
             timeTxt.y += 3;
         }
+
+		if (shaderEnabled) {
+			// Rainbow Eyesore Effect
+			masterPulse = new PulseEffect();
+			masterPulse.waveAmplitude = 1;
+			masterPulse.waveFrequency = 2;
+			masterPulse.waveSpeed = 1;
+			masterPulse.shader.uTime.value[0] = new flixel.math.FlxRandom().float(-100000, 100000);
+			masterPulse.shader.uampmul.value[0] = 0;
+		}
 
         // notes come from the chart cache now, old notes only if it cant read it
         var fromEditor:Bool = notefield.Playfield.memEntry != null;
@@ -1889,6 +1911,8 @@ class PlayState extends MusicBeatState
 
     override public function update( elapsed:Float )
     {
+        globalElapsed = FlxG.elapsed * playbackRate;
+
         utils.GcHelper.songTick( elapsed );
         if( !inCutscene && !paused && !freezeCamera )
         {
@@ -2005,6 +2029,27 @@ class PlayState extends MusicBeatState
             trace( "RESET = True" );
         }
         doDeathCheck( );
+
+		if (shaderEnabled) {
+			for(wig in wiggleMap) {
+				wig.update(globalElapsed);
+			}
+
+			if (shaderUpdates.length > 0)
+				for (f in shaderUpdates)
+					f(elapsed);
+
+			if (allowDisableAt == curStep || isDead)
+				allowDisable = true;
+
+			if (allowDisable) {
+				masterPulse.shader.uampmul.value[0] -= (globalElapsed / 2);
+			}
+
+			if (masterPulse.shader.uampmul.value[0] > 0) {
+				masterPulse.update(globalElapsed);
+			}
+		}
 
         if( unspawnNotes[0] != null )
         {
